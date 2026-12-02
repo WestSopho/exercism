@@ -1,0 +1,36 @@
+# Merges the pull requests that Exercism's GitHub syncer opens, so that each synced iteration lands on main by itself.
+# Added on 1 Dec 2026 at Ricardo's request. To stop it, delete this file.
+name: Merge Exercism sync pull requests
+
+on:
+  pull_request:
+    types: [opened, reopened]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  merge:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Merge the pull request the syncer just opened
+        if: github.event_name == 'pull_request' && github.event.pull_request.user.login == 'exercism-solutions-syncer[bot]' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'exercism-sync/')
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: gh pr merge "$PR_NUMBER" --merge
+      - name: Merge every open sync pull request (manual run)
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          gh pr list --state open --limit 100 --json number,headRefName,isCrossRepository,author --jq '.[] | select(.isCrossRepository == false and .author.is_bot == true and (.headRefName | startswith("exercism-sync/"))) | .number' | sort -n > numbers.txt
+          cat numbers.txt
+          while read -r n; do
+            for attempt in 1 2 3; do
+              if gh pr merge "$n" --merge; then break; fi
+              sleep 5
+            done
+          done < numbers.txt
